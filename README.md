@@ -101,13 +101,14 @@ python run_example.py \
 Given a normal-appearing or GMH-IVH-suspicious T2-weighted slice, tissue
 segmentation, and ventricle/DGM segmentation (see
 `model_training/vmunet/README.md` for the expected input format), load
-`checkpoints/vmunet_best.pth` with `VMUNet` (see `model_training/vmunet/models/vmunet/vmunet.py`)
+`checkpoints/vmunet_best.pth` (download link: https://cloud.tsinghua.edu.cn/f/9fa3edf27f19425f9ac4/) with `VMUNet` (see `model_training/vmunet/models/vmunet/vmunet.py`)
 to get a hemorrhage heatmap, then feed its peak coordinates as a point
-prompt to `checkpoints/samus_best.pth` (see `model_training/samus/models/segment_anything_samus/build_sam_us.py`)
+prompt to `checkpoints/samus_best.pth` (see `model_training/samus/models/segment_anything_samus/build_sam_us.py`, download link: https://cloud.tsinghua.edu.cn/f/1b997941f3f24c64a7b9/)
 for refined segmentation. `model_training/samus/combo_test.py` is a
 complete, runnable reference implementation of this two-stage inference —
 point it at your own data directories to reproduce it, or read it as a
 template for integrating the two models into your own pipeline.
+
 
 ### 3. Retrain from scratch on your own data
 
