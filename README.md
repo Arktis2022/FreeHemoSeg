@@ -125,24 +125,6 @@ template for integrating the two models into your own pipeline.
 Each module's own README documents its exact data layout, hyperparameters,
 and dependencies.
 
-## Checkpoints
-
-`checkpoints/vmunet_best.pth` and `checkpoints/samus_best.pth` were both
-trained from scratch on this repository's own synthetic data pipeline
-(Stage 1 output), using the exact code in `model_training/`, and evaluated
-on a held-out set of real, radiologist-annotated GMH-IVH and normal slices:
-
-| Model | Training | Test result |
-|---|---|---|
-| VM-Unet | 10 epochs, ~41k synthesized slices, 1% per-epoch subsampling | Slice-level AUROC 0.854, sensitivity 0.678, specificity 0.860 (threshold 0.3); coarse-heatmap lesion DSC 0.226 |
-| SAMUS | 20 epochs, same synthesized data reformatted for point-prompted training, fine-tuned from official SAM `vit_b` | Lesion segmentation DSC 0.582 |
-| VM-Unet + SAMUS combined (Stage 3) | — | Combined lesion segmentation DSC 0.383 (up from VM-Unet alone) |
-
-These numbers are from a single training run on this project's internal
-dataset and are provided as a working reference, not as a reproduction of
-the manuscript's reported (larger-scale, multi-hospital) validation
-results — see the paper for the validated performance figures.
-
 ## Dependencies
 
 - `anomaly_synthesis/`: `numpy`, `opencv-python`, `scikit-image`, `Pillow`.
