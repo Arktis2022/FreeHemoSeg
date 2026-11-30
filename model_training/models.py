@@ -1,4 +1,4 @@
-"""Model construction and trusted local checkpoint loading for R1."""
+"""Model construction and checkpoint loading."""
 from types import SimpleNamespace
 
 
@@ -26,12 +26,3 @@ def load_checkpoint(path):
         return torch.load(path, map_location="cpu", weights_only=False)
     except TypeError:  # torch 1.13
         return torch.load(path, map_location="cpu")
-
-
-def restore_model(model, path):
-    checkpoint = load_checkpoint(path)
-    state = checkpoint.get("model_state_dict", checkpoint)
-    state = {k: v for k, v in state.items()
-             if not (k.endswith("total_ops") or k.endswith("total_params"))}
-    model.load_state_dict(state, strict=True)
-    return checkpoint.get("metadata", {})

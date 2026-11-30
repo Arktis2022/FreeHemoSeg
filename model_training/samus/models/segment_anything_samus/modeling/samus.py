@@ -2,7 +2,7 @@
 
 Reuses SAM's original PromptEncoder and MaskDecoder unmodified, and adapts
 only the ImageEncoderViT (see models/segment_anything_samus/modeling/image_encoder.py
-for the CNN-branch + cross-branch-attention additions, eAppendix 7). At
+for the CNN-branch + cross-branch-attention additions). At
 construction time, all PromptEncoder/MaskDecoder parameters are frozen, and
 within the image encoder only the newly added components (cnn_embed,
 post_pos_embed, Adapter/AugAdapter modules, and the relative-position

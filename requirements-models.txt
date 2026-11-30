@@ -1,7 +1,0 @@
-# Install a compatible torch / torchvision pair separately for your CUDA runtime.
--r requirements-core.txt
-einops==0.7.0
-timm==0.4.12
-tqdm>=4.64,<5
-# VM-Unet additionally requires mamba-ssm and causal-conv1d CUDA extensions.
-# See model_training/README.md; these are not installed by the CPU test job.

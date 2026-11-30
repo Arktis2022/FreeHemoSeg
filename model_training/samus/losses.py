@@ -1,4 +1,4 @@
-"""Loss function used to fine-tune SAMUS (eAppendix 7): Dice + weighted BCE.
+"""Loss function used to fine-tune SAMUS: Dice + weighted BCE.
 
 loss = (1 - dice_weight) * BCEWithLogitsLoss(pos_weight) + dice_weight * DiceLoss
 

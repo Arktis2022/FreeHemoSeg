@@ -1,4 +1,4 @@
-"""Random lesion shapes with the exact frozen G02 pixel operations."""
+"""Generate random lesion shapes within an anatomical region."""
 
 import cv2
 import numpy as np
@@ -35,12 +35,11 @@ def generate_random_shape(shape, roi_mask=None, blur_sigma=15, threshold=200,
     return mask.astype(np.uint8)
 
 
-def generate_shape_within_roi(shape, roi_mask, max_attempts=15, *, rng=None,
-                              return_attempts=False, **kwargs):
+def generate_shape_within_roi(shape, roi_mask, max_attempts=15, *, rng=None, **kwargs):
     """Try up to 15 successive draws; retain an empty result if all fail.
 
     The same RNG is advanced across retries. Never reseed inside this loop.
-    Empty candidate ROIs follow the same retry policy as the frozen recipe.
+    Empty candidate ROIs follow the same retry policy.
     """
     if max_attempts < 1:
         raise ValueError("max_attempts must be positive")
@@ -49,4 +48,4 @@ def generate_shape_within_roi(shape, roi_mask, max_attempts=15, *, rng=None,
         mask = generate_random_shape(shape, roi_mask=roi_mask, rng=rng, **kwargs)
         if np.any(mask):
             break
-    return (mask, attempt) if return_attempts else mask
+    return mask

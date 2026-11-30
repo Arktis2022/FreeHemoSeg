@@ -1,4 +1,4 @@
-"""VM-Unet: a VMamba-based U-Net for coarse GMH-IVH localization (FreeHemoSeg, eAppendix 6).
+"""VM-UNet: a VMamba-based U-Net for coarse GMH-IVH localization.
 
 Thin wrapper around the VSSM backbone (models/vmunet/vmamba.py, adapted from the
 official VM-UNet / VMamba implementation) that adds:

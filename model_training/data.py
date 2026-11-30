@@ -1,4 +1,4 @@
-"""Fixed-pool data handling and per-example augmentation for the R1 recipe."""
+"""Data loading, epoch sampling, and training augmentation."""
 from __future__ import annotations
 
 import hashlib
@@ -15,16 +15,8 @@ STAGES = {
 }
 
 
-def sha256(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for block in iter(lambda: handle.read(8 * 1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def read_manifest(path):
-    """Resolve an ordered public manifest; never infer pairing by directory order."""
+    """Resolve image and mask paths relative to the manifest."""
     path = Path(path).resolve()
     value = json.loads(path.read_text())
     records = value["records"]
@@ -43,15 +35,11 @@ def read_manifest(path):
     return resolved
 
 
-def make_plan(n_records, stage, smoke=False):
-    """Separate Python membership, Torch order and per-sample transform streams.
-
-    This matches the frozen final-phase scheduling algorithm. Identical source
-    ordering is necessary to reproduce the original membership.
-    """
+def make_plan(n_records, stage):
+    """Sample sources and assign deterministic order and augmentation seeds."""
     import torch
     config = STAGES[stage]
-    n_epochs, n_samples = (1, 8) if smoke else (config["epochs"], config["samples"])
+    n_epochs, n_samples = config["epochs"], config["samples"]
     if n_records < n_samples:
         raise ValueError(f"{stage} requires at least {n_samples} source records")
     seed = config["seed"]
@@ -66,48 +54,18 @@ def make_plan(n_records, stage, smoke=False):
             for i, index in enumerate(indices)]
         entries.append({"epoch": epoch, "indices": indices, "augmentation_seeds": seeds})
     return {"stage": stage, "source_record_count": n_records, "batch_size": 8,
-            "drop_last": False, "smoke": smoke, "epochs": entries}
+            "drop_last": False, "epochs": entries}
 
 
-def validate_plan(plan, n_records, stage, smoke=False):
-    config = STAGES[stage]
-    epochs, samples = (1, 8) if smoke else (config["epochs"], config["samples"])
-    if (plan.get("stage") != stage or plan.get("source_record_count") != n_records
-            or plan.get("batch_size") != 8 or plan.get("drop_last") is not False
-            or plan.get("smoke") != smoke or len(plan.get("epochs", [])) != epochs):
-        raise ValueError("Sampling plan does not match the requested stage and budget")
-    for entry in plan["epochs"]:
-        indices, seeds = entry["indices"], entry["augmentation_seeds"]
-        if (len(indices) != samples or len(set(indices)) != samples or len(seeds) != samples
-                or any(not isinstance(i, int) or i < 0 or i >= n_records for i in indices)
-                or any(not isinstance(s, int) or not 0 <= s < 2**32 for s in seeds)):
-            raise ValueError("Invalid indices or augmentation seeds in sampling plan")
-
-
-def freeze_inputs(records, plan):
-    """Record hashes before training and verify supplied hashes when present."""
-    frozen = [dict(row) for row in records]
-    for index in sorted({i for e in plan["epochs"] for i in e["indices"]}):
-        for key in ("synthetic_image", "lesion_mask", "normal_image"):
-            digest = sha256(frozen[index][key])
-            expected = frozen[index].get(key + "_sha256")
-            if expected is not None and digest != expected:
-                raise ValueError(f"Input checksum mismatch at record {index}: {key}")
-            frozen[index][key + "_sha256"] = digest
-    return frozen
-
-
-def load_gray(path, expected_hash=None):
-    if expected_hash is not None and sha256(path) != expected_hash:
-        raise ValueError("Training input changed after its fingerprint was recorded")
+def load_gray(path):
     with Image.open(path) as image:
         if image.mode != "L":
-            raise ValueError("R1 training expects native grayscale (mode L) PNGs")
+            raise ValueError("Training expects grayscale (mode L) PNGs")
         return image.copy()
 
 
 def sam_transform(image, mask, seed):
-    """Frozen JointTransform2D numerical core, including zero-probability draws."""
+    """Joint image/mask augmentation and a point sampled from the transformed mask."""
     import torch
     from torchvision import transforms as T
     from torchvision.transforms import InterpolationMode
@@ -164,7 +122,7 @@ def sam_transform(image, mask, seed):
         random.setstate(python_state)
 
 
-class R1Dataset:
+class TrainingDataset:
     def __init__(self, records, stage, entry):
         self.records, self.stage, self.entry = records, stage, entry
 
@@ -175,18 +133,18 @@ class R1Dataset:
         import torch
         from torchvision.transforms import functional as F
         row = self.records[self.entry["indices"][position]]
-        image = load_gray(row["synthetic_image"], row.get("synthetic_image_sha256"))
-        mask = load_gray(row["lesion_mask"], row.get("lesion_mask_sha256"))
+        image = load_gray(row["synthetic_image"])
+        mask = load_gray(row["lesion_mask"])
         if np.asarray(mask).max() > 1:
-            raise ValueError("R1 synthesis lesion masks must be stored as uint8 0/1, not 0/255")
+            raise ValueError("Lesion masks must be stored as uint8 0/1, not 0/255")
         if image.size != (512, 512) or mask.size != image.size:
-            raise ValueError("R1 fixed-pool image and mask must be aligned 512x512 PNGs")
+            raise ValueError("Synthetic image and mask must be aligned 512x512 PNGs")
         if self.stage == "sam":
             return sam_transform(np.asarray(image), np.asarray(mask), self.entry["augmentation_seeds"][position])
-        normal = load_gray(row["normal_image"], row.get("normal_image_sha256"))
+        normal = load_gray(row["normal_image"])
         if normal.size != image.size:
             raise ValueError("Paired normal source must match the synthetic grid")
-        # Native uint8 0/1 -> bicubic -> >0 is intentional historical behavior.
+        # Resize the native 0/1 mask before converting it to a binary tensor.
         image = image.resize((256, 256), Image.Resampling.BICUBIC)
         normal = normal.resize((256, 256), Image.Resampling.BICUBIC)
         mask = mask.resize((256, 256), Image.Resampling.BICUBIC)

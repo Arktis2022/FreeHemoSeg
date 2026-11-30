@@ -1,4 +1,4 @@
-"""Loss function used to train VM-Unet (FocalLoss, per eAppendix 6).
+"""Focal loss used to train VM-UNet.
 
 Standard multi-class focal loss (Lin et al., 2017), adapted from
 https://github.com/Hsuxu/Loss_ToolBox-PyTorch/blob/master/FocalLoss/FocalLoss.py
