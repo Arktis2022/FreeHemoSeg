@@ -1,4 +1,6 @@
-"""Train VM-Unet for coarse GMH-IVH localization on pseudo-anomaly data.
+"""LEGACY EXAMPLE: use model_training/train_r1.py and samus/combo_test.py for R1.
+
+Train VM-Unet for coarse GMH-IVH localization on pseudo-anomaly data.
 
 Implements the training loop described in eAppendix 6: each epoch,
 subsample 1% of Training Dataset C (to avoid overfitting to the synthesis

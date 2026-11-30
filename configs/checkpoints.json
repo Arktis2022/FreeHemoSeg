@@ -1,0 +1,28 @@
+{
+  "release_tag": "r1-g02-20261130",
+  "format": "plain tensor-only PyTorch state_dict",
+  "models": {
+    "vm": {
+      "filename": "freehemoseg_r1_g02_vmunet.pth",
+      "sha256": "da15b44c5da0fd24b91172c31a059386cb595d7ee4ac949457dce31c5b3e0f93",
+      "archive_sha256": "8c8cd079ad5062156085aa0a35e4736a38c136347461cf1ecab1908572d6612e",
+      "tensor_count": 222,
+      "bytes": 109782787,
+      "archive_bytes": 329424077,
+      "url": "https://github.com/Arktis2022/FreeHemoSeg/releases/download/r1-g02-20261130/freehemoseg_r1_g02_vmunet.pth",
+      "all_tensors_finite": true,
+      "exact_tensor_roundtrip": true
+    },
+    "sam": {
+      "filename": "freehemoseg_r1_g02_samus.pth",
+      "sha256": "70ed9651da11e86d3b364b2bc419837a000516e722850e0dd35dcc976068c6c7",
+      "archive_sha256": "c1269a22be524eb887c7f094482afa4ee86f29997e8f311528d4d4c495664e27",
+      "tensor_count": 393,
+      "bytes": 533421485,
+      "archive_bytes": 850765665,
+      "url": "https://github.com/Arktis2022/FreeHemoSeg/releases/download/r1-g02-20261130/freehemoseg_r1_g02_samus.pth",
+      "all_tensors_finite": true,
+      "exact_tensor_roundtrip": true
+    }
+  }
+}

@@ -1,4 +1,6 @@
-"""Evaluate a fine-tuned SAMUS checkpoint on a held-out test split.
+"""LEGACY EXAMPLE: use model_training/train_r1.py and samus/combo_test.py for R1.
+
+Evaluate a fine-tuned SAMUS checkpoint on a held-out test split.
 
 Computes lesion segmentation Dice (DSC) using the point-prompted mask
 prediction, and saves a handful of example predictions for visual sanity

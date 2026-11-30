@@ -14,7 +14,7 @@ official VM-UNet / VMamba implementation) that adds:
 import torch
 from torch import nn
 
-from models.vmunet.vmamba import VSSM
+from .vmamba import VSSM
 
 
 class VMUNet(nn.Module):

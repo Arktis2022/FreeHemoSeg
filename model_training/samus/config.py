@@ -1,4 +1,6 @@
-"""Training configuration for fine-tuning SAMUS on GMH-IVH segmentation.
+"""LEGACY EXAMPLE: use model_training/train_r1.py and samus/combo_test.py for R1.
+
+Training configuration for fine-tuning SAMUS on GMH-IVH segmentation.
 
 Values follow eAppendix 7: Adam optimizer, lr=1e-4, batch size 8, 20
 epochs, 0.5% per-epoch subsampling (only applied when training on the

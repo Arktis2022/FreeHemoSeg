@@ -1,4 +1,6 @@
-"""Evaluate a trained VM-Unet checkpoint on the held-out good/bad test slices.
+"""LEGACY EXAMPLE: use model_training/train_r1.py and samus/combo_test.py for R1.
+
+Evaluate a trained VM-Unet checkpoint on the held-out good/bad test slices.
 
 Computes slice-level diagnostic metrics (AUROC, sensitivity/specificity at
 the configured threshold) using each slice's peak heatmap value as its

@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+.pytest_cache/
+checkpoints/
+pretrained_weights/
+runs/
+output/
+example_output/
+tensorboard/
+*.pt
+*.pth
+*.npy
+*.npz
+.env

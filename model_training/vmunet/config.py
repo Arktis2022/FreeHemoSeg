@@ -1,4 +1,6 @@
-"""Training configuration for VM-Unet on FreeHemoSeg pseudo-anomaly data.
+"""LEGACY EXAMPLE: use model_training/train_r1.py and samus/combo_test.py for R1.
+
+Training configuration for VM-Unet on FreeHemoSeg pseudo-anomaly data.
 
 Values match the settings reported in eAppendix 6 of the manuscript
 (Training Dataset C: 40,863 synthesized slices; AdamW, lr=0.001, batch

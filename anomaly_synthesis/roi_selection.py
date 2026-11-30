@@ -1,19 +1,8 @@
-"""Candidate hemorrhage ROI selection (FreeHemoSeg, eAppendix 4).
+"""Anatomical candidate ROIs used by the frozen G02 synthesis recipe.
 
-Given a fetal brain tissue segmentation, determine the spatial region within
-which a pseudo GMH-IVH lesion may be placed. Four scenarios are supported,
-matching the four potential hemorrhage regions described in the paper:
-
-  1. Ventricles + deep gray matter (DGM), with the ventricle label removed
-     -> hemorrhage confined to the DGM.
-  2. Ventricles + DGM, with the DGM label removed
-     -> hemorrhage confined to the ventricles.
-  3. Ventricles + DGM, dilated, without exclusion
-     -> hemorrhage spanning both structures.
-  4. White matter (Grade IV, hemorrhage extending into the parenchyma).
-
-Scenario selection is stochastic, sampled with probabilities (0.3, 0.3, 0.3,
-0.1) respectively, following eAppendix 5.
+The four branches are spatial sampling rules, not clinical hemorrhage grades.
+Branches 1/2 exclude a tissue label AFTER dilating the joint ventricle/DGM
+region, then dilate once more. They are therefore not strict tissue masks.
 """
 
 import random
@@ -21,80 +10,68 @@ import random
 import cv2
 import numpy as np
 
-# Segmentation label conventions used by the FreeHemoSeg preprocessing
-# pipeline (tissue labels are stored multiplied by 10).
 VENTRICLE_LABEL = 20
 DGM_LABEL = 60
 WHITE_MATTER_LABEL = 10
+SCENARIO_PROBABILITIES = ((1.0 - 0.05) / 3.0,) * 3 + (0.05,)
 
-SCENARIO_PROBABILITIES = (0.3, 0.3, 0.3, 0.1)
+
+def scenario_probabilities(q=0.05):
+    """Give the white-matter branch probability q; share the rest equally."""
+    if not 0 <= q <= 1:
+        raise ValueError("q must lie in [0, 1]")
+    # Keep the historical binary floats used by random.choices exactly.
+    return (0.3, 0.3, 0.3, 0.1) if q == 0.1 else ((1.0 - q) / 3.0,) * 3 + (q,)
 
 
 def _keep_largest_connected_component(binary_image):
-    """Keep only the largest connected component of a binary uint8 image."""
-    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
-        binary_image, connectivity=8
-    )
-    if num_labels <= 1:
-        return binary_image
-
-    largest_label = max(
-        range(1, num_labels), key=lambda label: stats[label, cv2.CC_STAT_AREA]
-    )
-    cleaned = np.zeros_like(binary_image)
-    cleaned[labels == largest_label] = 255
-    return cleaned
+    """Return a 0/255 mask; ties use the first OpenCV component label."""
+    binary = (binary_image > 0).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    if count <= 1:
+        return np.zeros_like(binary)
+    largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    return (labels == largest).astype(np.uint8) * 255
 
 
-def sample_scenario():
-    """Sample one of the four hemorrhage scenarios (eAppendix 5)."""
-    return random.choices([1, 2, 3, 4], weights=SCENARIO_PROBABILITIES)[0]
+def sample_scenario(probabilities=SCENARIO_PROBABILITIES, rng=None):
+    """Sample a branch with an optional local random.Random instance."""
+    rng = random.Random() if rng is None else rng
+    return rng.choices([1, 2, 3, 4], weights=probabilities)[0]
 
 
-def generate_candidate_roi(seg, key_seg, scenario=None, dilation_iterations=5,
-                            dilation_kernel_size=5):
-    """Compute the candidate hemorrhage ROI for one of the four scenarios.
+def generate_candidate_roi(seg, key_seg, scenario=None, dilation_iterations=3,
+                           dilation_kernel_size=5, *, rng=None,
+                           probabilities=SCENARIO_PROBABILITIES):
+    """Return the candidate 0/255 mask and selected branch number.
 
-    Args:
-        seg: Full tissue segmentation map (values are the nnU-Net labels
-            multiplied by 10), used only for scenario 4 (white matter).
-        key_seg: Segmentation restricted to the ventricle and DGM labels
-            (values in {0, VENTRICLE_LABEL, DGM_LABEL}).
-        scenario: Which of the four scenarios (1-4) to use. If None, one is
-            sampled according to SCENARIO_PROBABILITIES.
-        dilation_iterations: Number of dilation iterations applied to the
-            ventricle+DGM region before exclusion.
-        dilation_kernel_size: Size of the square dilation kernel.
-
-    Returns:
-        (roi_mask, scenario): roi_mask is a uint8 binary image (0/255) giving
-        the candidate hemorrhage region; scenario is the integer used.
+    Both input maps use tissue labels multiplied by ten. Branches 1--3
+    start from labels 20 and 60 in key_seg; branch 4 uses label 10 in seg.
+    All branches retain only the largest 8-connected component. There is
+    no additional brain-mask clipping. The final G02 recipe uses a 5x5
+    kernel and three initial dilation iterations, followed by one extra
+    dilation in branches 1/2 after excluding label 20/60, respectively.
     """
+    if seg.ndim != 2 or seg.shape != key_seg.shape:
+        raise ValueError("Tissue maps must be aligned 2D arrays")
     if scenario is None:
-        scenario = sample_scenario()
+        scenario = sample_scenario(probabilities, rng)
+    if scenario not in (1, 2, 3, 4):
+        raise ValueError("scenario must be 1, 2, 3 or 4")
+    if dilation_iterations < 0 or dilation_kernel_size < 1:
+        raise ValueError("Dilation iterations must be nonnegative and kernel size positive")
 
-    ventricle_dgm = np.zeros_like(key_seg, dtype=np.uint8)
-    ventricle_dgm[key_seg == DGM_LABEL] = 255
-    ventricle_dgm[key_seg == VENTRICLE_LABEL] = 255
-
-    kernel = np.ones((dilation_kernel_size, dilation_kernel_size), np.uint8)
-    dilated = cv2.dilate(ventricle_dgm, kernel, iterations=dilation_iterations)
-
+    base = ((key_seg == VENTRICLE_LABEL) | (key_seg == DGM_LABEL)).astype(np.uint8) * 255
+    kernel = np.ones((dilation_kernel_size, dilation_kernel_size), dtype=np.uint8)
+    dilated = cv2.dilate(base, kernel, iterations=dilation_iterations)
     if scenario == 1:
-        # Exclude the ventricle label -> hemorrhage confined to the DGM.
         dilated[key_seg == VENTRICLE_LABEL] = 0
         roi = cv2.dilate(dilated, kernel, iterations=1)
     elif scenario == 2:
-        # Exclude the DGM label -> hemorrhage confined to the ventricles.
         dilated[key_seg == DGM_LABEL] = 0
         roi = cv2.dilate(dilated, kernel, iterations=1)
     elif scenario == 3:
-        # Ventricles + DGM combined, no exclusion.
         roi = dilated
     else:
-        # Grade IV: hemorrhage extending into the white matter.
-        roi = np.zeros_like(seg, dtype=np.uint8)
-        roi[seg == WHITE_MATTER_LABEL] = 255
-
-    roi = _keep_largest_connected_component(roi)
-    return roi.astype(np.uint8), scenario
+        roi = (seg == WHITE_MATTER_LABEL).astype(np.uint8) * 255
+    return _keep_largest_connected_component(roi), scenario

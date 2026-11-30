@@ -1,79 +1,119 @@
-"""Pseudo GMH-IVH slice synthesis (FreeHemoSeg, Figure 1B / eAppendix 3-5).
+"""Pseudo-GMH-IVH synthesis, defaulting to the final frozen G02 recipe."""
 
-Given one normal 2D fetal brain T2-weighted slice and its tissue
-segmentation, synthesizes a pseudo GMH-IVH slice by:
-
-  1. Selecting a candidate hemorrhage region from anatomical priors
-     (roi_selection.generate_candidate_roi).
-  2. Generating a random lesion shape confined to that region
-     (random_shape.generate_shape_within_roi).
-  3. Darkening the lesion region to mimic T2-weighted hemorrhage
-     hypointensity, with a per-pixel intensity scale randomly drawn from one
-     of three ranges (0.3-0.4, 0.4-0.5, 0.5-0.6), matching the intensity
-     scaling described in eAppendix 3.
-  4. Smoothing the lesion boundary and applying a final Gaussian blur for
-     visual realism.
-
-This module intentionally has no I/O of its own beyond taking numpy arrays
-in and returning numpy arrays out — see run_example.py for a script that
-reads/writes PNG files using this module.
-"""
+import hashlib
+import random
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
-from boundary_smoothing import blur_lesion_boundary
-from random_shape import generate_shape_within_roi
-from roi_selection import generate_candidate_roi
+if __package__:
+    from .random_shape import generate_shape_within_roi
+    from .roi_selection import generate_candidate_roi, scenario_probabilities
+else:  # Also support `python anomaly_synthesis/run_example.py ...`.
+    from random_shape import generate_shape_within_roi
+    from roi_selection import generate_candidate_roi, scenario_probabilities
 
-# Three possible noise-intensity regimes for the lesion darkening factor,
-# sampled with probabilities (1/2, 1/4, 1/4) as in eAppendix 3.
-INTENSITY_SCALE_RANGES = [(0.3, 0.4), (0.4, 0.5), (0.5, 0.6)]
-INTENSITY_SCALE_PROBABILITIES = [0.5, 0.25, 0.25]
+
+@dataclass(frozen=True)
+class SynthesisRecipe:
+    q: float
+    intensity_shift: float
+    shape_sigma: int = 15
+    dilation_iterations: int = 3
+
+
+RECIPES = {
+    "g02": SynthesisRecipe(q=0.05, intensity_shift=-0.1),
+    "historical-b0": SynthesisRecipe(q=0.1, intensity_shift=0.0),
+    "historical-aplus": SynthesisRecipe(q=0.1, intensity_shift=0.1),
+}
+BASE_INTENSITY_SCALE_RANGES = ((0.3, 0.4), (0.4, 0.5), (0.5, 0.6))
+INTENSITY_SCALE_PROBABILITIES = (0.5, 0.25, 0.25)
+STREAMS = ("branch", "shape", "intensity")
+
+
+def derive_stream_seeds(pool_seed, source_id="", source_name=""):
+    """Derive the three archived-style source-specific RNG seeds.
+
+    Use stable local source keys when building a dataset. The SHA256 rule
+    is `pool_seed|source_id|source_name|stream`, first eight bytes in little
+    endian order. Passing an existing stream-seed mapping directly to the
+    synthesis function reproduces a frozen source without renumbering it.
+    """
+    return {
+        stream: int.from_bytes(hashlib.sha256(
+            f"{int(pool_seed)}|{source_id}|{source_name}|{stream}".encode()
+        ).digest()[:8], "little")
+        for stream in STREAMS
+    }
 
 
 def synthesize_pseudo_hemorrhage(img, seg, key_seg, scenario=None,
-                                  final_blur_ksize=7, final_blur_sigma=30):
-    """Synthesize one pseudo GMH-IVH slice from a normal slice.
+                                final_blur_ksize=7, final_blur_sigma=30, *,
+                                recipe="g02", seed=None, seeds=None):
+    """Synthesize aligned uint8 2D inputs with reproducible local RNGs.
 
-    Args:
-        img: 2D uint8 grayscale brain slice (0-255).
-        seg: 2D uint8 full tissue segmentation (nnU-Net labels x10).
-        key_seg: 2D uint8 segmentation restricted to ventricle/DGM labels
-            (values in {0, 20, 60}).
-        scenario: Optional fixed hemorrhage scenario (1-4); if None, sampled
-            according to roi_selection.SCENARIO_PROBABILITIES.
-        final_blur_ksize: Kernel size for the final Gaussian blur.
-        final_blur_sigma: Sigma for the final Gaussian blur.
+    `seed` controls all three streams. `seeds` may instead provide the exact
+    branch/shape/intensity seeds from an existing frozen source catalogue.
+    No global Python or NumPy RNG state is read or changed. For dataset
+    generation, derive a distinct mapping for each stable source key.
 
-    Returns:
-        dict with keys:
-            'image': synthesized pseudo GMH-IVH slice (uint8, same shape as img).
-            'lesion_mask': binary uint8 mask (0/1) of the synthesized lesion.
-            'roi_mask': binary uint8 mask (0/255) of the candidate hemorrhage
-                region used to constrain the lesion shape.
-            'scenario': integer scenario id (1-4) actually used.
+    The returned lesion mask is 0/1 and the ROI is 0/255. Empty lesion masks
+    are retained. G02 uses native 512x512 source slices; other dimensions
+    are accepted for demos but are not the frozen training configuration.
     """
-    img = img.astype(np.float64)
-    roi_mask, scenario = generate_candidate_roi(seg, key_seg, scenario=scenario)
-    lesion_mask = generate_shape_within_roi(img.shape, roi_mask)
+    if recipe not in RECIPES:
+        raise ValueError(f"Unknown recipe {recipe!r}; choose from {tuple(RECIPES)}")
+    if any(a.ndim != 2 or a.shape != img.shape or a.dtype != np.uint8
+           for a in (img, seg, key_seg)):
+        raise ValueError("Inputs must be aligned 2D uint8 arrays")
+    if final_blur_ksize < 1 or final_blur_ksize % 2 != 1:
+        raise ValueError("Final blur kernel size must be a positive odd integer")
+    if seed is not None and seeds is not None:
+        raise ValueError("Provide seed or seeds, not both")
+    if seeds is None:
+        if seed is None:
+            seed = int(np.random.SeedSequence().entropy)
+        seeds = derive_stream_seeds(seed)
+    if set(seeds) != set(STREAMS):
+        raise ValueError("seeds must contain exactly branch, shape and intensity")
+    seeds = {key: int(value) for key, value in seeds.items()}
+    if any(value < 0 for value in seeds.values()):
+        raise ValueError("Stream seeds must be nonnegative")
 
-    scale_idx = np.random.choice(
-        len(INTENSITY_SCALE_RANGES), p=INTENSITY_SCALE_PROBABILITIES
+    config = RECIPES[recipe]
+    probabilities = scenario_probabilities(config.q)
+    roi, scenario = generate_candidate_roi(
+        seg, key_seg, scenario=scenario, dilation_iterations=config.dilation_iterations,
+        probabilities=probabilities, rng=random.Random(seeds["branch"]),
     )
-    low, high = INTENSITY_SCALE_RANGES[scale_idx]
-    intensity_scale = lesion_mask * np.random.uniform(low, high, lesion_mask.shape)
-
-    darkened = img * (1 - lesion_mask) + img * intensity_scale
-    smoothed = blur_lesion_boundary(darkened, lesion_mask)
-    synthesized = cv2.GaussianBlur(
-        smoothed, (final_blur_ksize, final_blur_ksize), final_blur_sigma
+    lesion, attempts = generate_shape_within_roi(
+        img.shape, roi, blur_sigma=config.shape_sigma,
+        rng=np.random.default_rng(seeds["shape"]), return_attempts=True,
     )
-    synthesized = np.clip(synthesized, 0, 255).astype(np.uint8)
-
+    intensity_rng = np.random.default_rng(seeds["intensity"])
+    regime = int(intensity_rng.choice(3, p=INTENSITY_SCALE_PROBABILITIES))
+    low, high = BASE_INTENSITY_SCALE_RANGES[regime]
+    factors = intensity_rng.uniform(low, high, size=img.shape)
+    raw = img.astype(np.float64)
+    # Preserve the frozen arithmetic: sample the base interval, THEN shift.
+    darkened = raw * (1 - lesion) + raw * (factors + config.intensity_shift) * lesion
+    generated = np.clip(cv2.GaussianBlur(
+        darkened, (final_blur_ksize, final_blur_ksize), final_blur_sigma
+    ), 0, 255).astype(np.uint8)
+    # No contour blend, alpha mask, or lesion-only boundary blur is applied.
     return {
-        "image": synthesized,
-        "lesion_mask": lesion_mask.astype(np.uint8),
-        "roi_mask": roi_mask,
+        "image": generated, "lesion_mask": lesion, "roi_mask": roi,
         "scenario": scenario,
+        "metadata": {
+            "recipe": recipe, "stream_seeds": seeds, "q": config.q,
+            "branch_probabilities": list(probabilities), "scenario": scenario,
+            "shape_sigma": config.shape_sigma, "shape_attempts": attempts,
+            "dilation_iterations": config.dilation_iterations,
+            "intensity_regime": regime, "base_intensity_range": [low, high],
+            "intensity_shift": config.intensity_shift,
+            "final_blur_ksize": final_blur_ksize, "final_blur_sigma": final_blur_sigma,
+            "empty_lesion": not bool(np.any(lesion)),
+        },
     }

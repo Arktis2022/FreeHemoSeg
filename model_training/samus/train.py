@@ -1,4 +1,6 @@
-"""Fine-tune SAMUS for GMH-IVH lesion segmentation with point prompts.
+"""LEGACY EXAMPLE: use model_training/train_r1.py and samus/combo_test.py for R1.
+
+Fine-tune SAMUS for GMH-IVH lesion segmentation with point prompts.
 
 Loads a SAM vit_b checkpoint, wraps it with the CBA-adapted image encoder
 (models/segment_anything_samus), freezes everything except the newly added
